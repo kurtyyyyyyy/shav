@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Smart Helmet and Vest: Enhanced Monitoring, Safety and Communications for Rescue Operations of BFP Lipa</title>
+
+  <!-- Fonts & Icons -->
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <!-- Tailwind -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+
+  <!-- Firebase SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+
+  <style>
+    body { font-family: 'Roboto', sans-serif; background-color: #f3f4f6; }
+    #map { height: 500px; border-radius: 8px; }
+    .dashboard-card { transition: transform 0.2s; }
+    .dashboard-card:hover { transform: translateY(-2px); }
+    .status-indicator {
+      width: 12px; height: 12px; border-radius: 50%;
+      display: inline-block; margin-right: 6px;
+    }
+    #notification-container {
+      position: fixed; top: 20px; right: 20px;
+      z-index: 10000; display: flex; flex-direction: column; gap: 10px;
+    }
+    .notification {
+      position: relative;
+      background-color: #f87171; color: white;
+      padding: 12px 20px 12px 16px; border-radius: 8px;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+      font-weight: 600; min-width: 280px; max-width: 320px;
+      line-height: 1.3; font-size: 14px;
+      animation: slideIn 0.3s ease-out;
+    }
+    .notification .close-btn {
+      position: absolute; top: 6px; right: 8px;
+      cursor: pointer; font-size: 18px;
+      color: white; font-weight: bold;
+    }
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateX(50px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+  </style>
+</head>
+<body class="min-h-screen">
+  <div id="notification-container"></div>
+  <div class="container mx-auto px-4 py-8">
+    <!-- Header -->
+    <header class="mb-8">
+      <div class="flex justify-between items-center">
+        <div class="flex items-center">
+          <img src="https://img.freepik.com/premium-photo/911-rescuer-fire-rescuer-is-firefighter-who-rescues-evacuates-people-from-fire-extinguishes-fires-prevents-similar-incidents-fire-children-ruins-danger_887181-4684.jpg" alt="" width="2000">
+        </div>
+      </div>
+      <p class="text-gray-600 mt-2"><b>Real-time tracking for smart helmet and vest </b></p>
+      <div class="flex items-center space-x-4 mt-2">
+        <button id="refresh-btn" class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 flex items-center">
+          <i class="fas fa-sync-alt mr-2"></i> Refresh Data
+        </button>
+      </div>
+    </header>
+
+    <!-- Dashboard Cards -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+      <div class="dashboard-card bg-white p-6 rounded-lg shadow">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="font-semibold text-gray-700">Total Rescuer</h3>
+          <i class="fas fa-hard-hat text-blue-500 text-xl"></i>
+        </div>
+        <p class="text-3xl font-bold text-gray-800" id="total-helmets">--</p>
+        <p class="text-sm text-gray-500">Registered in system</p>
+      </div>
+      <div class="dashboard-card bg-white p-6 rounded-lg shadow">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="font-semibold text-gray-700">Active Rescuer</h3>
+          <i class="fas fa-hard-hat text-green-500 text-xl"></i>
+        </div>
+        <p class="text-3xl font-bold text-gray-800" id="active-helmets">--</p>
+        <p class="text-sm text-gray-500">Currently transmitting</p>
+      </div>
+      <div class="dashboard-card bg-white p-6 rounded-lg shadow">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="font-semibold text-gray-700">Need Assistance!</h3>
+          <i class="fas fa-hard-hat text-red-500 text-xl"></i>
+        </div>
+        <p class="text-3xl font-bold text-gray-800" id="need-assistance-count">--</p>
+        <p class="text-sm text-gray-500">Number of rescuers needing assistance</p>
+      </div>
+    </div>
+
+    <!-- Live GPS Tracking -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+      <div class="lg:col-span-2 bg-white p-6 rounded-lg shadow">
+        <div class="flex justify-between items-center mb-4">
+          <h2 class="text-xl font-bold text-gray-800">Live GPS Tracking</h2>
+          <div class="flex space-x-2">
+            <button id="zoom-in" class="px-2 py-1 bg-gray-100 rounded hover:bg-gray-200"><i class="fas fa-plus"></i></button>
+            <button id="zoom-out" class="px-2 py-1 bg-gray-100 rounded hover:bg-gray-200"><i class="fas fa-minus"></i></button>
+          </div>
+        </div>
+        <div id="map"></div>
+      </div>
+
+      <!-- Helmet Status Table -->
+      <div class="bg-white p-6 rounded-lg shadow">
+        <div class="flex justify-between items-center mb-4">
+          <h2 class="text-xl font-bold text-gray-800">Helmet Status</h2>
+        </div>
+        <div class="overflow-y-auto" style="max-height: 400px;">
+          <table class="w-full">
+            <thead>
+              <tr class="text-left border-b">
+                <th class="pb-2">Helmet ID</th>
+                <th class="pb-2">Status</th>
+                <th class="pb-2 text-center">Assistance</th>
+              </tr>
+            </thead>
+            <tbody id="helmet-list"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Base Location Display -->
+    <div class="bg-white p-4 rounded-lg shadow mb-4">
+      <h2 class="text-lg font-semibold text-gray-800 mb-2">Base Location / Outpost</h2>
+      <p class="text-gray-700 font-semibold">BFP LIPA CITY</p>
+    </div>
+  </div>
+
+<script>
+// Initialize map
+const map = L.map('map').setView([0, 0], 2);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+
+// Firebase config
+const firebaseConfig = {
+  apiKey: "AIzaSyBQ4Zfr4IIZBBPPO84JsOomdlLxqtYCNVI",
+  authDomain: "shav4217-a6b88.firebaseapp.com",
+  databaseURL: "https://shav4217-a6b88-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "shav4217-a6b88",
+  storageBucket: "shav4217-a6b88.appspot.com",
+  messagingSenderId: "999243213239",
+  appId: "1:999243213239:web:0826550da405afa75be032"
+};
+
+firebase.initializeApp(firebaseConfig);
+const database = firebase.database();
+
+const baseLat = 13.956788176034154;
+const baseLng = 121.16104563094801;
+const proximityRadius = 50; // meters
+
+// Helmet list
+let helmets = [
+  { id: 'SHAV-000', lat: 0, lng: 0, status: 'inactive', needsAssistance: false },
+  { id: 'SHAV-001', lat: 13.846450, lng: 120.132865, status: 'active', needsAssistance: false },
+  { id: 'SHAV-002', lat: 15.0342313, lng: 122.3985836, status: 'active', needsAssistance: true },
+  { id: 'SHAV-003', lat: 14.515, lng: 120.339, status: 'inactive', needsAssistance: false },
+  { id: 'SHAV-004', lat: 14.495, lng: 120.545, status: 'active', needsAssistance: false },
+  { id: 'SHAV-005', lat: 13.956788176034154, lng: 121.16104563094801, status: 'active', needsAssistance: true }
+];
+
+const markers = {};
+
+// Helpers
+function calculateDistance(lat1, lon1, lat2, lon2) {
+  const R = 6371e3;
+  const φ1 = lat1*Math.PI/180;
+  const φ2 = lat2*Math.PI/180;
+  const Δφ = (lat2-lat1)*Math.PI/180;
+  const Δλ = (lon2-lon1)*Math.PI/180;
+  const a = Math.sin(Δφ/2)**2 + Math.cos(φ1)*Math.cos(φ2)*Math.sin(Δλ/2)**2;
+  return R * (2*Math.atan2(Math.sqrt(a), Math.sqrt(1-a)));
+}
+
+function updateHelmetStatusByProximity() {
+  helmets.forEach(h => {
+    const distToBase = calculateDistance(baseLat, baseLng, h.lat, h.lng);
+    h.status = (distToBase > proximityRadius) ? 'active' : 'inactive';
+  });
+}
+
+// --- Notification System (no duplicate popups) ---
+const activeNotifications = new Set();
+
+function showNotification(helmetId, message) {
+  if (activeNotifications.has(helmetId)) return; // Prevent duplicate for same helmet
+
+  const container = document.getElementById('notification-container');
+  const notif = document.createElement('div');
+  notif.className = 'notification';
+  notif.innerHTML = `<span class="close-btn">&times;</span><span>${message}</span>`;
+  container.appendChild(notif);
+
+  activeNotifications.add(helmetId);
+
+  notif.querySelector('.close-btn').addEventListener('click', () => {
+    container.removeChild(notif);
+    activeNotifications.delete(helmetId);
+  });
+
+  // Auto remove after 5s
+  setTimeout(() => {
+    if (container.contains(notif)) {
+      container.removeChild(notif);
+      activeNotifications.delete(helmetId);
+    }
+  }, 5000);
+}
+
+function checkAssistanceNotifications() {
+  helmets.forEach(h => {
+    if (h.needsAssistance) {
+      showNotification(h.id, `⚠️ Helmet ${h.id} needs assistance!`);
+    }
+  });
+}
+
+// Renderers
+function renderDashboard() {
+  updateHelmetStatusByProximity();
+  document.getElementById('total-helmets').textContent = helmets.length;
+  document.getElementById('active-helmets').textContent = helmets.filter(h => h.status === 'active').length;
+  document.getElementById('need-assistance-count').textContent = helmets.filter(h => h.needsAssistance).length;
+}
+
+function renderMap() {
+  updateHelmetStatusByProximity();
+  Object.values(markers).forEach(m => map.removeLayer(m));
+  helmets.forEach(h => {
+    const statusColor = h.status === 'active' ? 'green' : 'red';
+    const marker = L.circleMarker([h.lat, h.lng], {
+      radius: 8,
+      fillColor: statusColor,
+      color: '#fff',
+      weight: 1,
+      opacity: 1,
+      fillOpacity: 0.8
+    }).addTo(map);
+    let popupContent = `<b>Helmet ${h.id}</b><br>Status: ${h.status}`;
+    if (h.needsAssistance) popupContent += `<br><span style="color:red;font-weight:bold;">Needs Assistance!</span>`;
+    marker.bindPopup(popupContent);
+    markers[h.id] = marker;
+  });
+}
+
+function renderTable() {
+  updateHelmetStatusByProximity();
+  const list = document.getElementById('helmet-list');
+  list.innerHTML = '';
+  helmets.forEach(h => {
+    const row = document.createElement('tr');
+    row.className = 'border-b hover:bg-gray-50';
+    row.innerHTML = `
+      <td class="py-2">${h.id}</td>
+      <td class="py-2"><span class="status-indicator" style="background-color:${h.status==='active'?'green':'red'}"></span>${h.status}</td>
+      <td class="py-2 text-center">${h.needsAssistance ? '<i class="fas fa-exclamation-triangle text-red-500"></i>' : ''}</td>
+    `;
+    row.addEventListener('click', ()=>{ map.setView([h.lat,h.lng],15); markers[h.id].openPopup(); });
+    list.appendChild(row);
+  });
+}
+
+// --- LIVE Firebase listeners ONLY for SHAV-000 ---
+database.ref('/gps/data').on('value', snapshot => {
+  const data = snapshot.val();
+  const helmet = helmets.find(h => h.id === 'SHAV-000');
+  if (helmet && data) {
+    helmet.lat = data.lat || 0;
+    helmet.lng = data.long || 0;
+    renderDashboard();
+    renderMap();
+    renderTable();
+  }
+});
+
+database.ref('/rescue_status').on('value', snapshot => {
+  const emer = snapshot.val();
+  const helmet = helmets.find(h => h.id === 'SHAV-000');
+  if (helmet) {
+    helmet.needsAssistance = (parseInt(emer) === 1);
+    renderDashboard();
+    renderMap();
+    renderTable();
+    checkAssistanceNotifications();
+  }
+});
+
+// Manual refresh button
+document.getElementById('refresh-btn').addEventListener('click', () => {
+  renderDashboard();
+  renderMap();
+  renderTable();
+  checkAssistanceNotifications();
+});
+document.getElementById('zoom-in').addEventListener('click', () => map.zoomIn());
+document.getElementById('zoom-out').addEventListener('click', () => map.zoomOut());
+
+// Initial render
+renderDashboard();
+renderMap();
+renderTable();
+checkAssistanceNotifications();
+</script>
+</body>
+</html>
